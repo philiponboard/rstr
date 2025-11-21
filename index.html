@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Runaway Duck Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: Arial, sans-serif;
+            cursor: crosshair;
+        }
+
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+
+        #duck {
+            position: absolute;
+            width: 80px;
+            height: 80px;
+            cursor: pointer;
+            transition: transform 0.1s ease;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3));
+        }
+
+        #duck:hover {
+            transform: scale(1.1);
+        }
+
+        #duck.caught {
+            animation: spin 0.5s ease-in-out;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg) scale(1); }
+            50% { transform: rotate(180deg) scale(1.5); }
+            100% { transform: rotate(360deg) scale(1); }
+        }
+
+        .particle {
+            position: absolute;
+            pointer-events: none;
+        }
+
+        .confetti {
+            width: 10px;
+            height: 10px;
+            animation: fall 3s linear forwards;
+        }
+
+        .balloon {
+            width: 30px;
+            height: 40px;
+            border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+            animation: float 4s ease-in forwards;
+            position: relative;
+        }
+
+        .balloon::after {
+            content: '';
+            position: absolute;
+            bottom: -20px;
+            left: 50%;
+            width: 1px;
+            height: 20px;
+            background: #333;
+        }
+
+        @keyframes fall {
+            0% {
+                transform: translateY(-100px) rotate(0deg);
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(100vh) rotate(720deg);
+                opacity: 0;
+            }
+        }
+
+        @keyframes float {
+            0% {
+                transform: translateY(100vh) translateX(0);
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-100px) translateX(var(--drift));
+                opacity: 0;
+            }
+        }
+
+        #score {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            z-index: 1000;
+        }
+
+        #instructions {
+            position: fixed;
+            top: 60px;
+            left: 20px;
+            color: white;
+            font-size: 16px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            z-index: 1000;
+        }
+
+        #success-message {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 48px;
+            font-weight: bold;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 1001;
+            transition: opacity 0.3s;
+        }
+
+        #success-message.show {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="score">Gefangen: <span id="catch-count">0</span></div>
+        <div id="instructions">Versuche die Ente zu fangen!</div>
+        <div id="success-message">🎉 Erwischt! 🎉</div>
+        <img id="duck" src="duck.svg" alt="Duck">
+    </div>
+
+    <script>
+        const duck = document.getElementById('duck');
+        const gameContainer = document.getElementById('game-container');
+        const catchCount = document.getElementById('catch-count');
+        const successMessage = document.getElementById('success-message');
+
+        let duckX = window.innerWidth / 2;
+        let duckY = window.innerHeight / 2;
+        let duckVelocityX = 0;
+        let duckVelocityY = 0;
+        let catches = 0;
+        let isEscaping = false;
+        let canClick = true;
+
+        const DUCK_SIZE = 80;
+        const ESCAPE_DISTANCE = 150;
+        const ESCAPE_SPEED = 8;
+        const FRICTION = 0.85;
+
+        // Initialize duck position
+        duck.style.left = duckX + 'px';
+        duck.style.top = duckY + 'px';
+
+        // Track mouse position
+        let mouseX = 0;
+        let mouseY = 0;
+
+        document.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+
+            const distance = Math.sqrt(
+                Math.pow(mouseX - (duckX + DUCK_SIZE / 2), 2) +
+                Math.pow(mouseY - (duckY + DUCK_SIZE / 2), 2)
+            );
+
+            if (distance < ESCAPE_DISTANCE && !isEscaping) {
+                isEscaping = true;
+                escapeDuck();
+            }
+        });
+
+        function escapeDuck() {
+            const duckCenterX = duckX + DUCK_SIZE / 2;
+            const duckCenterY = duckY + DUCK_SIZE / 2;
+
+            const dx = duckCenterX - mouseX;
+            const dy = duckCenterY - mouseY;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance > 0) {
+                duckVelocityX = (dx / distance) * ESCAPE_SPEED;
+                duckVelocityY = (dy / distance) * ESCAPE_SPEED;
+            }
+        }
+
+        function updateDuck() {
+            duckX += duckVelocityX;
+            duckY += duckVelocityY;
+
+            // Boundary detection
+            if (duckX < 0) {
+                duckX = 0;
+                duckVelocityX = Math.abs(duckVelocityX) * 0.5;
+            }
+            if (duckX > window.innerWidth - DUCK_SIZE) {
+                duckX = window.innerWidth - DUCK_SIZE;
+                duckVelocityX = -Math.abs(duckVelocityX) * 0.5;
+            }
+            if (duckY < 0) {
+                duckY = 0;
+                duckVelocityY = Math.abs(duckVelocityY) * 0.5;
+            }
+            if (duckY > window.innerHeight - DUCK_SIZE) {
+                duckY = window.innerHeight - DUCK_SIZE;
+                duckVelocityY = -Math.abs(duckVelocityY) * 0.5;
+            }
+
+            // Apply friction
+            duckVelocityX *= FRICTION;
+            duckVelocityY *= FRICTION;
+
+            // Stop if velocity is very small
+            if (Math.abs(duckVelocityX) < 0.1) duckVelocityX = 0;
+            if (Math.abs(duckVelocityY) < 0.1) duckVelocityY = 0;
+
+            if (duckVelocityX === 0 && duckVelocityY === 0) {
+                isEscaping = false;
+            }
+
+            duck.style.left = duckX + 'px';
+            duck.style.top = duckY + 'px';
+
+            requestAnimationFrame(updateDuck);
+        }
+
+        // Start animation loop
+        updateDuck();
+
+        // Click handler
+        duck.addEventListener('click', (e) => {
+            if (!canClick) return;
+
+            e.stopPropagation();
+            canClick = false;
+
+            catches++;
+            catchCount.textContent = catches;
+
+            // Add caught animation
+            duck.classList.add('caught');
+            setTimeout(() => duck.classList.remove('caught'), 500);
+
+            // Show success message
+            successMessage.classList.add('show');
+            setTimeout(() => successMessage.classList.remove('show'), 2000);
+
+            // Create celebration
+            createCelebration();
+
+            // Re-enable clicking after animation
+            setTimeout(() => {
+                canClick = true;
+            }, 1000);
+        });
+
+        function createCelebration() {
+            const colors = ['#ff6b6b', '#4ecdc4', '#45b7d1', '#f9ca24', '#6c5ce7', '#ff9ff3', '#54a0ff', '#48dbfb'];
+
+            // Create confetti
+            for (let i = 0; i < 100; i++) {
+                setTimeout(() => {
+                    const confetti = document.createElement('div');
+                    confetti.className = 'particle confetti';
+                    confetti.style.left = Math.random() * window.innerWidth + 'px';
+                    confetti.style.top = '-20px';
+                    confetti.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                    confetti.style.animationDelay = Math.random() * 0.5 + 's';
+                    confetti.style.animationDuration = (Math.random() * 2 + 2) + 's';
+
+                    gameContainer.appendChild(confetti);
+
+                    setTimeout(() => confetti.remove(), 4000);
+                }, i * 20);
+            }
+
+            // Create balloons
+            const balloonColors = ['#ff6b6b', '#4ecdc4', '#45b7d1', '#f9ca24', '#6c5ce7', '#ff9ff3'];
+            for (let i = 0; i < 20; i++) {
+                setTimeout(() => {
+                    const balloon = document.createElement('div');
+                    balloon.className = 'particle balloon';
+                    balloon.style.left = Math.random() * window.innerWidth + 'px';
+                    balloon.style.top = window.innerHeight + 'px';
+                    balloon.style.backgroundColor = balloonColors[Math.floor(Math.random() * balloonColors.length)];
+                    balloon.style.setProperty('--drift', (Math.random() - 0.5) * 200 + 'px');
+                    balloon.style.animationDelay = Math.random() * 0.5 + 's';
+                    balloon.style.animationDuration = (Math.random() * 2 + 3) + 's';
+
+                    gameContainer.appendChild(balloon);
+
+                    setTimeout(() => balloon.remove(), 5000);
+                }, i * 30);
+            }
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            if (duckX > window.innerWidth - DUCK_SIZE) {
+                duckX = window.innerWidth - DUCK_SIZE;
+            }
+            if (duckY > window.innerHeight - DUCK_SIZE) {
+                duckY = window.innerHeight - DUCK_SIZE;
+            }
+        });
+    </script>
+</body>
+</html>
